@@ -12,7 +12,10 @@ import NetworkExtension
 /// Keychain 與系統 Wi-Fi 設定的存取層：存 / 取 SSID→密碼，並查詢系統已設定的 SSID。
 ///
 /// 無共享可變狀態，是輕量值型別；每次使用直接 `WifiManager()` 建立即可。
-public struct WifiManager {
+///
+/// 顯式宣告 `Sendable`：public 型別的 Sendable 合成不會跨 module 生效，
+/// 少了顯式宣告，Swift 6 嚴格並行的呼叫端跨 await 持有實例會編譯失敗。
+public struct WifiManager: Sendable {
 
     /// Keychain `kSecAttrService` 命名空間，把本套件存的密碼項與其他 App / 用途的 GenericPassword 隔開。
     ///
