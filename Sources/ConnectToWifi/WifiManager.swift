@@ -138,6 +138,9 @@ public struct WifiManager: Sendable {
     // MARK: Private Function
 
     /// `SecItemAdd` 新增一筆密碼項（`update(_:on:)` 在項目不存在時的後援路徑），套用命名空間與 `ThisDeviceOnly` 可存取性。
+    ///
+    /// 撞 `errSecDuplicateItem` 時回退一次 `SecItemUpdate`：兩端並發首寫會同時判定「不存在」而都走進 add，
+    /// 後到者必撞 duplicate——此時項目已在，改寫值即可，不應把 race 的必然結果當錯誤拋給呼叫端。
     private func add(_ passwordData: Data, on SSID: String) throws {
         var query: [String: Any] = WifiManager.baseQuery(account: SSID)
         query[kSecValueData as String] = passwordData
@@ -145,7 +148,17 @@ public struct WifiManager: Sendable {
         // 直接內用此 CFString 常數、不存為 static——CFString 非 Sendable，Swift 6 下 static 儲存屬性會被判 data race。
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = keychain.add(query)
-        guard status == errSecSuccess else {
+        switch status {
+        case errSecSuccess:
+            break
+        case errSecDuplicateItem:
+            let attributesToUpdate: [String: Any] = [kSecValueData as String: passwordData]
+            let updateStatus = keychain.update(WifiManager.baseQuery(account: SSID), with: attributesToUpdate)
+            guard updateStatus == errSecSuccess else {
+                WifiManager.logger.error("Keychain add fallback update failed (OSStatus \(updateStatus, privacy: .public))")
+                throw ConnectToWifiError.keychain(updateStatus)
+            }
+        default:
             WifiManager.logger.error("Keychain add failed (OSStatus \(status, privacy: .public))")
             throw ConnectToWifiError.keychain(status)
         }
