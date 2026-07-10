@@ -6,116 +6,118 @@
 //
 //  SPDX-License-Identifier: Apache-2.0
 
-import os.log
+import os
 import NetworkExtension
 
-public final class WifiManager {
+/// Keychain 與系統 Wi-Fi 設定的存取層：存 / 取 SSID→密碼，並查詢系統已設定的 SSID。
+///
+/// 無共享可變狀態，是輕量值型別；每次使用直接 `WifiManager()` 建立即可。
+public struct WifiManager {
 
-    // MARK: Public Variable
+    /// Keychain `kSecAttrService` 命名空間，把本套件存的密碼項與其他 App / 用途的 GenericPassword 隔開。
+    ///
+    /// - Note: v1 誤把 `kSecAttrGeneric`（非 GenericPassword 的 primary key）當命名空間、且未設 `kSecAttrService`，
+    ///   同 SSID 在空 service 下互撞、無真隔離。v2 改用 `kSecAttrService`（primary key 之一）取得真正的命名空間。
+    ///   這是破壞性變更：v1 寫入的舊項落在不同 primary key，v2 查詢不到、視同全新儲存。
+    private static let service: String = "me.unpxre.ConnectToWifi"
 
-    public static var shared: WifiManager = .init()
+    /// 記錄 Keychain 操作失敗的診斷訊息；錯誤本身仍以 ``ConnectToWifiError`` 往上拋。
+    private static let logger: Logger = .init(subsystem: "ConnectToWifi", category: "WifiManager")
 
-    // MARK: Private Variable
+    /// 建立一個存取層實例（無狀態）。
+    public init() {}
 
-    private static var moduleKey = ("WifiManager.SSIDPassword").data(using: .utf8) as CFData? as Any
+    // MARK: Private Static Function
 
-    // MARK: Lifecycle
-
-    private init() {}
+    /// 建構鎖定本套件命名空間（`kSecAttrService`）的 GenericPassword 基礎查詢，選擇性帶上 `kSecAttrAccount`。
+    ///
+    /// 命名空間只在此一處設定，讓所有 `SecItem*` 操作共用同一 primary key、杜絕各處查詢漂移互撞。
+    private static func baseQuery(account SSID: String? = nil) -> [String: Any] {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service
+        ]
+        if let SSID {
+            query[kSecAttrAccount as String] = SSID
+        }
+        return query
+    }
 
     // MARK: Public Function
 
-    public func getConfiguredSSIDs(_ handler: @escaping (([String]) -> Void)) {
-        NEHotspotConfigurationManager.shared.getConfiguredSSIDs { handler($0) }
+    /// 取得系統目前已設定的 Wi-Fi SSID 清單（由本 App 透過 `NEHotspotConfiguration` 設定者）。
+    ///
+    /// `NEHotspotConfigurationManager` 只提供 completion handler 版、未自動橋接 async，故用 `withCheckedContinuation` 包成 async。
+    public func getConfiguredSSIDs() async -> [String] {
+        await withCheckedContinuation { continuation in
+            NEHotspotConfigurationManager.shared.getConfiguredSSIDs { continuation.resume(returning: $0) }
+        }
     }
 
+    /// 列出本套件存在 Keychain 內的所有 SSID。
     public func getSSIDList() -> [String] {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrGeneric as String: WifiManager.moduleKey,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll
-        ]
+        var query: [String: Any] = WifiManager.baseQuery()
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitAll
         var resultRef: AnyObject?
-        let errorCode = withUnsafeMutablePointer(to: &resultRef) {
+        let status = withUnsafeMutablePointer(to: &resultRef) {
             SecItemCopyMatching(query as CFDictionary, UnsafeMutablePointer($0))
         }
-        guard
-            errorCode == errSecSuccess,
-            let resultArray = resultRef as? [[String: Any]]
-        else { return [] }
-        return resultArray.compactMap { $0[kSecAttrAccount as String] as? String }
+        guard status == errSecSuccess, let items = resultRef as? [[String: Any]] else { return [] }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 
-    public func save(_ password: String, on SSID: String) {
-        guard let passwordData = password.data(using: .utf8) as CFData? else { return }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrGeneric as String: WifiManager.moduleKey,
-            kSecAttrAccount as String: SSID,
-            kSecValueData as String: passwordData
-        ]
-        save(query)
-    }
-
-    public func update(_ password: String, on SSID: String) {
-        guard let passwordData = password.data(using: .utf8) as CFData? else { return }
-        let findOldQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrGeneric as String: WifiManager.moduleKey,
-            kSecAttrAccount as String: SSID
-        ]
-        let newQuery: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrGeneric as String: WifiManager.moduleKey,
-            kSecAttrAccount as String: SSID,
-            kSecValueData as String: passwordData
-        ]
-        let status = SecItemUpdate(findOldQuery as CFDictionary, newQuery as CFDictionary)
-        if status == errSecItemNotFound {
-            save(newQuery)
-        } else {
-            guard status == errSecSuccess else {
-                os_log("%@", type: .error, SecCopyErrorMessageString(status, nil).debugDescription)
-                return
-            }
+    /// 把密碼以 upsert 寫入 Keychain：項目已存在則更新值、不存在則新增。
+    ///
+    /// 修正 v1 真 bug——v1 連線成功只做 `SecItemAdd`，SSID 已存在時回 `errSecDuplicateItem`、值不更新，
+    /// 導致改密碼後讀回的仍是舊密碼、免密重連失敗。
+    /// - Throws: ``ConnectToWifiError/keychain(_:)`` 當 `SecItem*` 回非預期狀態碼。
+    public func update(_ password: String, on SSID: String) throws {
+        let passwordData: Data = .init(password.utf8)
+        let matchQuery: [String: Any] = WifiManager.baseQuery(account: SSID)
+        let attributesToUpdate: [String: Any] = [kSecValueData as String: passwordData]
+        let status = SecItemUpdate(matchQuery as CFDictionary, attributesToUpdate as CFDictionary)
+        switch status {
+        case errSecSuccess:
+            break
+        case errSecItemNotFound:
+            try add(passwordData, on: SSID)
+        default:
+            WifiManager.logger.error("Keychain update failed (OSStatus \(status, privacy: .public))")
+            throw ConnectToWifiError.keychain(status)
         }
     }
 
-    public func deleteConfig(by SSID: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrGeneric as String: WifiManager.moduleKey,
-            kSecAttrAccount as String: SSID
-        ]
+    /// 從 Keychain 刪除指定 SSID 的密碼，並移除系統上對應的 Wi-Fi 設定。
+    /// - Throws: ``ConnectToWifiError/keychain(_:)`` 當刪除回非 `errSecSuccess` / `errSecItemNotFound` 的狀態碼。
+    public func deleteConfig(by SSID: String) throws {
+        let query: [String: Any] = WifiManager.baseQuery(account: SSID)
         let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess else {
-            os_log("Delete Password Failed", type: .error)
-            return
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            WifiManager.logger.error("Keychain delete failed (OSStatus \(status, privacy: .public))")
+            throw ConnectToWifiError.keychain(status)
         }
         NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: SSID)
     }
 
     // MARK: Internal Function
 
-    internal func findWifiPassword(by SSID: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrGeneric as String: WifiManager.moduleKey,
-            kSecReturnData as String: true,
-            kSecAttrAccount as String: SSID
-        ]
+    /// 從 Keychain 取出指定 SSID 的既存密碼；不存在或讀取失敗回 `nil`。
+    func findWifiPassword(by SSID: String) -> String? {
+        var query: [String: Any] = WifiManager.baseQuery(account: SSID)
+        query[kSecReturnData as String] = true
         var resultRef: AnyObject?
         let status = withUnsafeMutablePointer(to: &resultRef) {
             SecItemCopyMatching(query as CFDictionary, UnsafeMutablePointer($0))
         }
         guard
             status == errSecSuccess,
-            let data = resultRef as? Data?,
-            let passwordData = data,
-            let password = String(data: passwordData, encoding: .utf8)
+            let data = resultRef as? Data,
+            let password = String(data: data, encoding: .utf8)
         else {
-            os_log("%@", type: .error, SecCopyErrorMessageString(status, nil).debugDescription)
+            if status != errSecItemNotFound {
+                WifiManager.logger.error("Keychain read failed (OSStatus \(status, privacy: .public))")
+            }
             return nil
         }
         return password
@@ -123,11 +125,17 @@ public final class WifiManager {
 
     // MARK: Private Function
 
-    private func save(_ query: [String: Any]) {
+    /// `SecItemAdd` 新增一筆密碼項（`update(_:on:)` 在項目不存在時的後援路徑），套用命名空間與 `ThisDeviceOnly` 可存取性。
+    private func add(_ passwordData: Data, on SSID: String) throws {
+        var query: [String: Any] = WifiManager.baseQuery(account: SSID)
+        query[kSecValueData as String] = passwordData
+        // !!!: `ThisDeviceOnly` 讓 Wi-Fi 密碼首次解鎖後可讀、且不隨加密備份移轉他機（v1 未設可存取性）。
+        // 直接內用此 CFString 常數、不存為 static——CFString 非 Sendable，Swift 6 下 static 儲存屬性會被判 data race。
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(query as CFDictionary, nil)
         guard status == errSecSuccess else {
-            os_log("%@", type: .error, SecCopyErrorMessageString(status, nil).debugDescription)
-            return
+            WifiManager.logger.error("Keychain add failed (OSStatus \(status, privacy: .public))")
+            throw ConnectToWifiError.keychain(status)
         }
     }
 }

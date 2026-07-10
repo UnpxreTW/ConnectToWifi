@@ -8,49 +8,49 @@
 
 import NetworkExtension
 
-public struct ConnectToWifi {
+/// 程式化連線到指定 Wi-Fi SSID 的進入點（IoT 裝置熱點場景）。
+///
+/// 無實例狀態，是純命名空間；所有能力都掛在型別層。
+public enum ConnectToWifi {
 
-    public static var manager: WifiManager = .shared
-
-    // MARK: Public Function
-
+    /// 連線到指定 SSID，必要時把密碼存進 Keychain 供下次免密重連。
+    ///
+    /// 走 `NEHotspotConfiguration(ssid:passphrase:isWEP:)` 的 passphrase 路徑（`isWEP` 恆為 `false`），
+    /// 系統據此協商 WPA / WPA2 / WPA3 Personal 中該 AP 支援的最強者——WPA3 由系統自動涵蓋，
+    /// public API 沒有、也不需要獨立的 WPA3 開關；v1 遺留的 `isWEP` 參數已移除。
+    ///
+    /// - Parameters:
+    ///   - SSID: 目標網路名稱。
+    ///   - password: WPA / WPA2 / WPA3 Personal 密碼；傳 `nil` 時改用 Keychain 內既存的密碼，撈不到才丟 `.missingPassword`。
+    ///   - saveToKeychain: 連線成功後是否把密碼以 upsert 寫回 Keychain（預設 `true`）。
+    ///   - joinOnce: 對應 `NEHotspotConfiguration.joinOnce`。傳 `true` 時系統只連這一次、不持久化設定，
+    ///     App 進背景後即忘記此網路；預設 `false`（沿用 v1 行為，讓系統記住並自動重連）。
+    ///     與 `saveToKeychain` 正交：即使 `joinOnce` 為 `true`，仍可存密碼供日後主動重連。
+    /// - Throws: ``ConnectToWifiError``。系統回報 `.alreadyAssociated`（已連上目標網路）視為成功、不丟。
     public static func bySSID(
         _ SSID: String,
         password: String? = nil,
         saveToKeychain: Bool = true,
-        whenConnected handler: ((NEHotspotConfigurationError?) -> Void)? = nil
-    ) -> ConnectToWifiError? {
-        if let password = password {
-            bySSID(SSID, password: password, saveToKeychain: saveToKeychain, whenConnected: handler)
-        } else if let password = manager.findWifiPassword(by: SSID) {
-            bySSID(SSID, password: password, saveToKeychain: saveToKeychain, whenConnected: handler)
-        } else {
-            return .missPassword
+        joinOnce: Bool = false
+    ) async throws {
+        let manager: WifiManager = .init()
+        guard let password = password ?? manager.findWifiPassword(by: SSID) else {
+            throw ConnectToWifiError.missingPassword
         }
-        return nil
-    }
-
-    public static func bySSID(
-        _ SSID: String,
-        password: String,
-        saveToKeychain: Bool = true,
-        whenConnected: ((NEHotspotConfigurationError?) -> Void)? = nil
-    ) {
         let configuration: NEHotspotConfiguration = .init(ssid: SSID, passphrase: password, isWEP: false)
-        NEHotspotConfigurationManager.shared.apply(configuration) { error in
-            let neError = NEHotspotConfigurationError(by: error)
-            whenConnected?(neError)
-            switch neError {
-            case .some(let error):
-                switch error {
-                case .alreadyAssociated:
-                    if saveToKeychain { manager.save(password, on: SSID) }
-                default:
-                    break
-                }
-            case .none:
-                if saveToKeychain { manager.save(password, on: SSID) }
+        configuration.joinOnce = joinOnce
+        do {
+            try await NEHotspotConfigurationManager.shared.apply(configuration)
+        } catch {
+            // 非 NEHotspot 網域的錯誤原樣往上拋；屬 NEHotspot 的才轉成本套件錯誤。
+            guard let hotspotError = NEHotspotConfigurationError(by: error) else { throw error }
+            // `.alreadyAssociated`：裝置已連上目標網路，視為成功、繼續走儲存路徑。
+            guard hotspotError == .alreadyAssociated else {
+                throw ConnectToWifiError.hotspotConfiguration(hotspotError)
             }
+        }
+        if saveToKeychain {
+            try manager.update(password, on: SSID)
         }
     }
 }
