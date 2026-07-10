@@ -38,7 +38,7 @@ private func keychainIsWritable() -> Bool {
 private final class WifiManagerKeychainTests {
 
     /// 改密碼後 `findWifiPassword` 應回新密碼、而非 v1 會殘留的舊密碼。
-    @Test(.enabled(if: keychainIsWritable()))
+    @Test(.enabled(if: keychainIsWritable(), "測試環境無 keychain entitlement（errSecMissingEntitlement）——真 Keychain 整合前提不成立；決策邏輯由 WifiManagerMockKeychainTests 覆蓋"))
     func updateOverwritesStoredPassword() throws {
         let manager: WifiManager = .init()
         let ssid: String = "ConnectToWifi.Regression.\(UUID().uuidString)"
