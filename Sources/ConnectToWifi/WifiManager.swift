@@ -67,6 +67,9 @@ public struct WifiManager: Sendable {
     /// 取得系統目前已設定的 Wi-Fi SSID 清單（由本 App 透過 `NEHotspotConfiguration` 設定者）。
     ///
     /// `NEHotspotConfigurationManager` 只提供 completion handler 版、未自動橋接 async，故用 `withCheckedContinuation` 包成 async。
+    ///
+    /// - Note: 已知限制——continuation 不參與 task cancellation：取消呼叫端的 Task 不會中斷本方法，
+    ///   仍會等到系統回呼後才返回（回呼必達、不會懸掛）。
     public func getConfiguredSSIDs() async -> [String] {
         await withCheckedContinuation { continuation in
             NEHotspotConfigurationManager.shared.getConfiguredSSIDs { continuation.resume(returning: $0) }

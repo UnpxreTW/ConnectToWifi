@@ -15,13 +15,14 @@ public enum ConnectToWifi {
 
     /// 連線到指定 SSID，必要時把密碼存進 Keychain 供下次免密重連。
     ///
-    /// 走 `NEHotspotConfiguration(ssid:passphrase:isWEP:)` 的 passphrase 路徑（`isWEP` 恆為 `false`），
-    /// 系統據此協商 WPA / WPA2 / WPA3 Personal 中該 AP 支援的最強者——WPA3 由系統自動涵蓋，
-    /// public API 沒有、也不需要獨立的 WPA3 開關；v1 遺留的 `isWEP` 參數已移除。
+    /// 走 `NEHotspotConfiguration(ssid:passphrase:isWEP:)` 的 passphrase 路徑（`isWEP` 恆為 `false`）。
+    /// SDK 明文支援的是 WPA / WPA2 Personal；WPA2/WPA3 transition mode 網路實務上可連
+    /// （系統以相容模式協商），但 WPA3 不在 SDK 背書範圍、純 WPA3（SAE-only）網路無支援承諾。
+    /// v1 遺留的 `isWEP` 參數已移除。
     ///
     /// - Parameters:
     ///   - SSID: 目標網路名稱。
-    ///   - password: WPA / WPA2 / WPA3 Personal 密碼；傳 `nil` 時改用 Keychain 內既存的密碼，撈不到才丟 `.missingPassword`。
+    ///   - password: WPA / WPA2 Personal 密碼；傳 `nil` 時改用 Keychain 內既存的密碼，撈不到才丟 `.missingPassword`。
     ///   - saveToKeychain: 連線成功後是否把密碼以 upsert 寫回 Keychain（預設 `true`）。
     ///     系統回報 `.alreadyAssociated` 時一律不寫：該路徑下本次傳入的密碼未經系統驗證，
     ///     寫入會拿可能錯誤的值覆蓋 Keychain 內既存（曾驗證過）的密碼。
@@ -29,6 +30,9 @@ public enum ConnectToWifi {
     ///     App 進背景後即忘記此網路；預設 `false`（沿用 v1 行為，讓系統記住並自動重連）。
     ///     與 `saveToKeychain` 正交：即使 `joinOnce` 為 `true`，仍可存密碼供日後主動重連。
     /// - Throws: ``ConnectToWifiError``。系統回報 `.alreadyAssociated`（已連上目標網路）視為成功、不丟。
+    ///   拋 ``ConnectToWifiError/keychain(_:)`` 時 Wi-Fi 已連線成功、系統端設定已套用
+    ///   （`joinOnce` 為 `false` 時已持久化），僅密碼未存進 Keychain——不需重連，
+    ///   可用 ``WifiManager/update(_:on:)`` 補存。
     public static func bySSID(
         _ SSID: String,
         password: String? = nil,
