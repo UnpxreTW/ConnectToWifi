@@ -23,6 +23,8 @@ public enum ConnectToWifi {
     ///   - SSID: 目標網路名稱。
     ///   - password: WPA / WPA2 / WPA3 Personal 密碼；傳 `nil` 時改用 Keychain 內既存的密碼，撈不到才丟 `.missingPassword`。
     ///   - saveToKeychain: 連線成功後是否把密碼以 upsert 寫回 Keychain（預設 `true`）。
+    ///     系統回報 `.alreadyAssociated` 時一律不寫：該路徑下本次傳入的密碼未經系統驗證，
+    ///     寫入會拿可能錯誤的值覆蓋 Keychain 內既存（曾驗證過）的密碼。
     ///   - joinOnce: 對應 `NEHotspotConfiguration.joinOnce`。傳 `true` 時系統只連這一次、不持久化設定，
     ///     App 進背景後即忘記此網路；預設 `false`（沿用 v1 行為，讓系統記住並自動重連）。
     ///     與 `saveToKeychain` 正交：即使 `joinOnce` 為 `true`，仍可存密碼供日後主動重連。
@@ -44,10 +46,12 @@ public enum ConnectToWifi {
         } catch {
             // 非 NEHotspot 網域的錯誤原樣往上拋；屬 NEHotspot 的才轉成本套件錯誤。
             guard let hotspotError = NEHotspotConfigurationError(by: error) else { throw error }
-            // `.alreadyAssociated`：裝置已連上目標網路，視為成功、繼續走儲存路徑。
             guard hotspotError == .alreadyAssociated else {
                 throw ConnectToWifiError.hotspotConfiguration(hotspotError)
             }
+            // `.alreadyAssociated`：裝置已連上目標網路，視為成功；但此路徑系統未驗證本次傳入的密碼，
+            // 不寫 Keychain——寫入會拿未驗證（可能錯誤）的值覆蓋既存的已驗證密碼。
+            return
         }
         if saveToKeychain {
             try manager.update(password, on: SSID)
