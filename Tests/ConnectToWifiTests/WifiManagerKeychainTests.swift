@@ -44,8 +44,8 @@ private final class WifiManagerKeychainTests {
         let ssid: String = "ConnectToWifi.Regression.\(UUID().uuidString)"
         defer { try? manager.deleteConfig(by: ssid) }
         try manager.update("first-pass", on: ssid)
-        #expect(manager.findWifiPassword(by: ssid) == "first-pass")
+        #expect(try manager.findWifiPassword(by: ssid) == "first-pass")
         try manager.update("second-pass", on: ssid)
-        #expect(manager.findWifiPassword(by: ssid) == "second-pass")
+        #expect(try manager.findWifiPassword(by: ssid) == "second-pass")
     }
 }

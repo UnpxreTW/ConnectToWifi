@@ -113,23 +113,26 @@ public struct WifiManager: Sendable {
 
     // MARK: Internal Function
 
-    /// 從 Keychain 取出指定 SSID 的既存密碼；不存在或讀取失敗回 `nil`。
-    func findWifiPassword(by SSID: String) -> String? {
+    /// 從 Keychain 取出指定 SSID 的既存密碼；項目不存在回 `nil`。
+    ///
+    /// 只把 `errSecItemNotFound` 視為「查無」；其他狀態碼（如首次解鎖前的 `errSecInteractionNotAllowed`）
+    /// 是「暫時讀不到」而非「沒存過」，一律拋錯——誤映成 `nil` 會讓呼叫端誤報 `.missingPassword`。
+    /// - Throws: ``ConnectToWifiError/keychain(_:)`` 當狀態碼非 `errSecSuccess` / `errSecItemNotFound`。
+    func findWifiPassword(by SSID: String) throws -> String? {
         var query: [String: Any] = WifiManager.baseQuery(account: SSID)
         query[kSecReturnData as String] = true
         var resultRef: AnyObject?
         let status = keychain.copyMatching(query, &resultRef)
-        guard
-            status == errSecSuccess,
-            let data = resultRef as? Data,
-            let password = String(data: data, encoding: .utf8)
-        else {
-            if status != errSecItemNotFound {
-                WifiManager.logger.error("Keychain read failed (OSStatus \(status, privacy: .public))")
-            }
+        switch status {
+        case errSecSuccess:
+            guard let data = resultRef as? Data else { return nil }
+            return String(data: data, encoding: .utf8)
+        case errSecItemNotFound:
             return nil
+        default:
+            WifiManager.logger.error("Keychain read failed (OSStatus \(status, privacy: .public))")
+            throw ConnectToWifiError.keychain(status)
         }
-        return password
     }
 
     // MARK: Private Function

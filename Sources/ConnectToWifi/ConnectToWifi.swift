@@ -34,7 +34,7 @@ public enum ConnectToWifi {
         joinOnce: Bool = false
     ) async throws {
         let manager: WifiManager = .init()
-        guard let password = password ?? manager.findWifiPassword(by: SSID) else {
+        guard let password = try password ?? manager.findWifiPassword(by: SSID) else {
             throw ConnectToWifiError.missingPassword
         }
         let configuration: NEHotspotConfiguration = .init(ssid: SSID, passphrase: password, isWEP: false)
