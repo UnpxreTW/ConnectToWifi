@@ -21,8 +21,14 @@ public struct WifiManager: Sendable {
     ///
     /// - Note: v1 誤把 `kSecAttrGeneric`（非 GenericPassword 的 primary key）當命名空間、且未設 `kSecAttrService`，
     ///   同 SSID 在空 service 下互撞、無真隔離。v2 改用 `kSecAttrService`（primary key 之一）取得真正的命名空間。
-    ///   這是破壞性變更：v1 寫入的舊項落在不同 primary key，v2 查詢不到、視同全新儲存。
+    ///   這是破壞性變更：v1 寫入的舊項落在不同 primary key，v2 查詢不到、視同全新儲存；
+    ///   舊項不遺留成孤兒——v2 寫入成功與 `deleteConfig(by:)` 時順手清除同 SSID 的 v1 項。
     private static let service: String = "me.unpxre.ConnectToWifi"
+
+    /// v1 寫進 `kSecAttrGeneric` 的模組識別值；v2 只在建構「清除 v1 遺留項」的查詢時使用。
+    ///
+    /// `kSecAttrGeneric` 非 primary key、v2 項也不設此屬性，以它查詢只會命中 v1 舊項、碰不到 v2 項。
+    private static let legacyGenericKey: Data = .init("WifiManager.SSIDPassword".utf8)
 
     /// 記錄 Keychain 操作失敗的診斷訊息；錯誤本身仍以 ``ConnectToWifiError`` 往上拋。
     private static let logger: Logger = .init(subsystem: "ConnectToWifi", category: "WifiManager")
@@ -81,7 +87,7 @@ public struct WifiManager: Sendable {
     /// 把密碼以 upsert 寫入 Keychain：項目已存在則更新值、不存在則新增。
     ///
     /// 修正 v1 真 bug——v1 連線成功只做 `SecItemAdd`，SSID 已存在時回 `errSecDuplicateItem`、值不更新，
-    /// 導致改密碼後讀回的仍是舊密碼、免密重連失敗。
+    /// 導致改密碼後讀回的仍是舊密碼、免密重連失敗。寫入成功後順手清除同 SSID 的 v1 遺留項（見 `service` 的 Note）。
     /// - Throws: ``ConnectToWifiError/keychain(_:)`` 當 `SecItem*` 回非預期狀態碼。
     public func update(_ password: String, on SSID: String) throws {
         let passwordData: Data = .init(password.utf8)
@@ -97,10 +103,11 @@ public struct WifiManager: Sendable {
             WifiManager.logger.error("Keychain update failed (OSStatus \(status, privacy: .public))")
             throw ConnectToWifiError.keychain(status)
         }
+        deleteLegacyItem(for: SSID)
     }
 
-    /// 從 Keychain 刪除指定 SSID 的密碼，並移除系統上對應的 Wi-Fi 設定。
-    /// - Throws: ``ConnectToWifiError/keychain(_:)`` 當刪除回非 `errSecSuccess` / `errSecItemNotFound` 的狀態碼。
+    /// 從 Keychain 刪除指定 SSID 的密碼（v2 項與 v1 遺留項一併刪），並移除系統上對應的 Wi-Fi 設定。
+    /// - Throws: ``ConnectToWifiError/keychain(_:)`` 當 v2 項刪除回非 `errSecSuccess` / `errSecItemNotFound` 的狀態碼。
     public func deleteConfig(by SSID: String) throws {
         let query: [String: Any] = WifiManager.baseQuery(account: SSID)
         let status = keychain.delete(query)
@@ -108,6 +115,7 @@ public struct WifiManager: Sendable {
             WifiManager.logger.error("Keychain delete failed (OSStatus \(status, privacy: .public))")
             throw ConnectToWifiError.keychain(status)
         }
+        deleteLegacyItem(for: SSID)
         NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: SSID)
     }
 
@@ -161,6 +169,24 @@ public struct WifiManager: Sendable {
         default:
             WifiManager.logger.error("Keychain add failed (OSStatus \(status, privacy: .public))")
             throw ConnectToWifiError.keychain(status)
+        }
+    }
+
+    /// 清除 v1 遺留的同 SSID 密碼項（一次性遷移的機會式清理）。
+    ///
+    /// v1 項落在不同 primary key（`kSecAttrGeneric` 誤當命名空間、未設 `kSecAttrService`），
+    /// v2 的正常查詢碰不到、會永久殘留成孤兒；以 `kSecClass` + `kSecAttrGeneric` + `kSecAttrAccount`
+    /// 可精準查回。v2 寫入成功與 `deleteConfig(by:)` 時順手執行；清理失敗只記 log、不影響主流程——
+    /// 遺留項無害於 v2 正確性，下次寫入還會再試。
+    private func deleteLegacyItem(for SSID: String) {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrGeneric as String: WifiManager.legacyGenericKey,
+            kSecAttrAccount as String: SSID
+        ]
+        let status = keychain.delete(query)
+        if status != errSecSuccess, status != errSecItemNotFound {
+            WifiManager.logger.error("Legacy keychain item cleanup failed (OSStatus \(status, privacy: .public))")
         }
     }
 }
