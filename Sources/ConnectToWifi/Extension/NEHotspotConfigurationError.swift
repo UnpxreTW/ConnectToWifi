@@ -16,7 +16,7 @@ extension NEHotspotConfigurationError {
     init?(by error: Error?) {
         guard let error = error else { return nil }
         let nsError = error as NSError
-        if nsError.domain == "NEHotspotConfigurationErrorDomain" {
+        if nsError.domain == NEHotspotConfigurationErrorDomain {
             self.init(rawValue: nsError.code)
         } else {
             return nil
