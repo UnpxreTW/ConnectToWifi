@@ -1,5 +1,6 @@
-# REUSE 設定：批次涵蓋無法掛 inline SPDX header 的 manifest / 設定 / 文件 / 測試入口檔。
-# 已掛 header 的 .swift 原始碼不在此列；授權全文見 LICENSES/Apache-2.0.txt。
+# REUSE 設定：批次涵蓋無法掛 inline SPDX header 的 manifest / 設定 / 文件 / 測試入口檔，
+# 並為已掛 header 的 .swift 原始碼提供後援標註（見第二個 annotations 區塊）；
+# 授權全文見 LICENSES/Apache-2.0.txt。
 version = 1
 
 [[annotations]]
@@ -13,6 +14,19 @@ path = [
 	"Tests/LinuxMain.swift",
 	"docs/CODEOWNERS",
 	"docs/SECURITY.md",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Unpxre (GitHub: UnpxreTW)"
+SPDX-License-Identifier = "Apache-2.0"
+
+# .swift 原始碼皆掛 inline header，此區塊是後援標註：reuse-tool 的編碼偵測
+# 只抽樣檔案前 2 KiB（reuse 6.2.0 extract.py HEURISTICS_CHUNK_SIZE），
+# CJK 多位元組字元恰跨抽樣邊界時該 chunk 非合法 UTF-8、整檔被誤判 binary、
+# inline header 讀不到。標註值與 inline header 一致、aggregate 合併不衝突。
+[[annotations]]
+path = [
+	"Sources/**",
+	"Tests/**",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Unpxre (GitHub: UnpxreTW)"
