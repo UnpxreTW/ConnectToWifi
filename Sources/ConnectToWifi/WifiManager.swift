@@ -27,8 +27,18 @@ public struct WifiManager: Sendable {
     /// 記錄 Keychain 操作失敗的診斷訊息；錯誤本身仍以 ``ConnectToWifiError`` 往上拋。
     private static let logger: Logger = .init(subsystem: "ConnectToWifi", category: "WifiManager")
 
-    /// 建立一個存取層實例（無狀態）。
-    public init() {}
+    /// 實際執行 `SecItem*` 操作的介面；production 為直通系統的 ``SystemKeychain``，單元測試注入替身。
+    private let keychain: any KeychainStoring
+
+    /// 建立一個存取層實例（無狀態、直通系統 Keychain）。
+    public init() {
+        self.init(keychain: SystemKeychain())
+    }
+
+    /// 注入自訂 Keychain 實作——單元測試用的縫，不對外公開。
+    init(keychain: any KeychainStoring) {
+        self.keychain = keychain
+    }
 
     // MARK: Private Static Function
 
@@ -63,9 +73,7 @@ public struct WifiManager: Sendable {
         query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitAll
         var resultRef: AnyObject?
-        let status = withUnsafeMutablePointer(to: &resultRef) {
-            SecItemCopyMatching(query as CFDictionary, UnsafeMutablePointer($0))
-        }
+        let status = keychain.copyMatching(query, &resultRef)
         guard status == errSecSuccess, let items = resultRef as? [[String: Any]] else { return [] }
         return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
@@ -79,7 +87,7 @@ public struct WifiManager: Sendable {
         let passwordData: Data = .init(password.utf8)
         let matchQuery: [String: Any] = WifiManager.baseQuery(account: SSID)
         let attributesToUpdate: [String: Any] = [kSecValueData as String: passwordData]
-        let status = SecItemUpdate(matchQuery as CFDictionary, attributesToUpdate as CFDictionary)
+        let status = keychain.update(matchQuery, with: attributesToUpdate)
         switch status {
         case errSecSuccess:
             break
@@ -95,7 +103,7 @@ public struct WifiManager: Sendable {
     /// - Throws: ``ConnectToWifiError/keychain(_:)`` 當刪除回非 `errSecSuccess` / `errSecItemNotFound` 的狀態碼。
     public func deleteConfig(by SSID: String) throws {
         let query: [String: Any] = WifiManager.baseQuery(account: SSID)
-        let status = SecItemDelete(query as CFDictionary)
+        let status = keychain.delete(query)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             WifiManager.logger.error("Keychain delete failed (OSStatus \(status, privacy: .public))")
             throw ConnectToWifiError.keychain(status)
@@ -110,9 +118,7 @@ public struct WifiManager: Sendable {
         var query: [String: Any] = WifiManager.baseQuery(account: SSID)
         query[kSecReturnData as String] = true
         var resultRef: AnyObject?
-        let status = withUnsafeMutablePointer(to: &resultRef) {
-            SecItemCopyMatching(query as CFDictionary, UnsafeMutablePointer($0))
-        }
+        let status = keychain.copyMatching(query, &resultRef)
         guard
             status == errSecSuccess,
             let data = resultRef as? Data,
@@ -135,7 +141,7 @@ public struct WifiManager: Sendable {
         // !!!: `ThisDeviceOnly` 讓 Wi-Fi 密碼首次解鎖後可讀、且不隨加密備份移轉他機（v1 未設可存取性）。
         // 直接內用此 CFString 常數、不存為 static——CFString 非 Sendable，Swift 6 下 static 儲存屬性會被判 data race。
         query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(query as CFDictionary, nil)
+        let status = keychain.add(query)
         guard status == errSecSuccess else {
             WifiManager.logger.error("Keychain add failed (OSStatus \(status, privacy: .public))")
             throw ConnectToWifiError.keychain(status)
