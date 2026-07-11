@@ -23,7 +23,8 @@ private final class ConnectToWifiTests {
     }
 
     /// 套用成功應把密碼 upsert 進 Keychain，且 SSID、密碼、`joinOnce` 原樣傳給系統套用層。
-    @Test func applySuccessSavesPasswordToKeychain() async throws {
+    @Test
+    func applySuccessSavesPasswordToKeychain() async throws {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         let manager: WifiManager = .init(keychain: mockKeychain)
