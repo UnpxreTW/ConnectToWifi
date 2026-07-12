@@ -18,12 +18,14 @@ import Testing
 private final class NEHotspotConfigurationErrorTests {
 
     /// `nil` 應轉譯為 `nil`——無錯誤即無可還原。
-    @Test func nilErrorYieldsNil() {
+    @Test
+    func nilErrorYieldsNil() {
         #expect(NEHotspotConfigurationError(by: nil) == nil)
     }
 
     /// 非 NEHotspot 網域的錯誤應回 `nil`、不得誤還原成 typed case。
-    @Test func foreignDomainYieldsNil() {
+    @Test
+    func foreignDomainYieldsNil() {
         let foreignError: NSError = .init(domain: "NEHotspotConfigurationErrorTests.Foreign", code: 13)
         #expect(NEHotspotConfigurationError(by: foreignError) == nil)
     }

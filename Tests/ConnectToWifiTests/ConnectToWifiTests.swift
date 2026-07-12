@@ -44,7 +44,8 @@ private final class ConnectToWifiTests {
     }
 
     /// `saveToKeychain: false` 應照常連線、但不把密碼寫進 Keychain。
-    @Test func saveToKeychainFalseSkipsWrite() async throws {
+    @Test
+    func saveToKeychainFalseSkipsWrite() async throws {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         let manager: WifiManager = .init(keychain: mockKeychain)
@@ -61,7 +62,8 @@ private final class ConnectToWifiTests {
     }
 
     /// `joinOnce` 應原樣傳遞給系統套用層、且與 `saveToKeychain` 正交（仍可存密碼）。
-    @Test func joinOncePassesThroughToApply() async throws {
+    @Test
+    func joinOncePassesThroughToApply() async throws {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         let manager: WifiManager = .init(keychain: mockKeychain)
@@ -78,7 +80,8 @@ private final class ConnectToWifiTests {
     }
 
     /// 未給密碼時應以 Keychain 既存密碼補位連線。
-    @Test func passwordFallsBackToKeychain() async throws {
+    @Test
+    func passwordFallsBackToKeychain() async throws {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         let manager: WifiManager = .init(keychain: mockKeychain)
@@ -95,7 +98,8 @@ private final class ConnectToWifiTests {
     }
 
     /// 未給密碼且 Keychain 查無時應拋 `.missingPassword`、且不觸發系統套用。
-    @Test func missingPasswordThrowsBeforeApply() async {
+    @Test
+    func missingPasswordThrowsBeforeApply() async {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         let manager: WifiManager = .init(keychain: mockKeychain)
@@ -117,7 +121,8 @@ private final class ConnectToWifiTests {
     }
 
     /// 連線前讀 Keychain 失敗（非查無）應拋 `.keychain`、不得誤映成 `.missingPassword`，且不觸發系統套用。
-    @Test func keychainReadFailurePropagatesBeforeApply() async {
+    @Test
+    func keychainReadFailurePropagatesBeforeApply() async {
         let mockKeychain: MockKeychain = .init()
         mockKeychain.scriptedCopyStatuses = [errSecInteractionNotAllowed]
         let mockHotspot: MockHotspot = .init()
@@ -142,7 +147,8 @@ private final class ConnectToWifiTests {
 
     /// 系統回報 `.alreadyAssociated`（已連上目標網路）應視為成功返回，
     /// 且不把本次未經系統驗證的密碼寫進 Keychain（避免覆蓋既存的已驗證密碼）。
-    @Test func alreadyAssociatedSucceedsWithoutSaving() async throws {
+    @Test
+    func alreadyAssociatedSucceedsWithoutSaving() async throws {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         mockHotspot.scriptedErrors = [ConnectToWifiTests.hotspotNSError(.alreadyAssociated)]
@@ -159,7 +165,8 @@ private final class ConnectToWifiTests {
     }
 
     /// 其他 NEHotspot 網域錯誤應轉譯成 `.hotspotConfiguration` 並保留原始 case，且不寫 Keychain。
-    @Test func hotspotErrorIsTranslatedToTypedCase() async throws {
+    @Test
+    func hotspotErrorIsTranslatedToTypedCase() async throws {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         mockHotspot.scriptedErrors = [ConnectToWifiTests.hotspotNSError(.userDenied)]
@@ -183,7 +190,8 @@ private final class ConnectToWifiTests {
     }
 
     /// 非 NEHotspot 網域的錯誤應原樣往上拋、不得包成本套件錯誤。
-    @Test func foreignErrorRethrownAsIs() async {
+    @Test
+    func foreignErrorRethrownAsIs() async {
         let mockKeychain: MockKeychain = .init()
         let mockHotspot: MockHotspot = .init()
         let foreignError: NSError = .init(domain: "ConnectToWifiTests.Foreign", code: 42)
@@ -206,7 +214,8 @@ private final class ConnectToWifiTests {
     }
 
     /// 連線成功但 Keychain 寫回失敗應拋 `.keychain`——此時 Wi-Fi 已連上、僅密碼未存（DocC 明載的契約）。
-    @Test func keychainWriteFailureAfterConnectThrows() async {
+    @Test
+    func keychainWriteFailureAfterConnectThrows() async {
         let mockKeychain: MockKeychain = .init()
         mockKeychain.scriptedUpdateStatuses = [errSecInteractionNotAllowed]
         let mockHotspot: MockHotspot = .init()
