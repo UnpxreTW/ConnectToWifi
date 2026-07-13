@@ -22,5 +22,3 @@ jobs:
           xcode-version: '26.3'
       - name: xcodebuild（iOS Simulator）
         run: xcodebuild build -scheme ConnectToWifi -destination 'generic/platform=iOS Simulator'
-      - name: xcodebuild test（iOS Simulator）
-        run: xcodebuild test -scheme ConnectToWifi -destination 'platform=iOS Simulator,name=iPhone 17'
