@@ -39,14 +39,35 @@ public enum ConnectToWifi {
         saveToKeychain: Bool = true,
         joinOnce: Bool = false
     ) async throws {
-        let manager: WifiManager = .init()
+        try await bySSID(
+            SSID,
+            password: password,
+            saveToKeychain: saveToKeychain,
+            joinOnce: joinOnce,
+            manager: WifiManager(),
+            hotspot: SystemHotspot()
+        )
+    }
+
+    // MARK: Internal Function
+
+    /// 依賴注入版進入點——單元測試用的縫，不對外公開。
+    ///
+    /// 決策鏈（密碼補位、錯誤轉譯、`.alreadyAssociated` 特判、Keychain 寫回時機）全在此；
+    /// 公開版只負責帶入 production 依賴（``WifiManager`` 與 ``SystemHotspot``）。行為契約見公開版 DocC。
+    static func bySSID(
+        _ SSID: String,
+        password: String?,
+        saveToKeychain: Bool,
+        joinOnce: Bool,
+        manager: WifiManager,
+        hotspot: any HotspotConfiguring
+    ) async throws {
         guard let password = try password ?? manager.findWifiPassword(by: SSID) else {
             throw ConnectToWifiError.missingPassword
         }
-        let configuration: NEHotspotConfiguration = .init(ssid: SSID, passphrase: password, isWEP: false)
-        configuration.joinOnce = joinOnce
         do {
-            try await NEHotspotConfigurationManager.shared.apply(configuration)
+            try await hotspot.apply(to: SSID, passphrase: password, joinOnce: joinOnce)
         } catch {
             // 非 NEHotspot 網域的錯誤原樣往上拋；屬 NEHotspot 的才轉成本套件錯誤。
             guard let hotspotError = NEHotspotConfigurationError(by: error) else { throw error }
