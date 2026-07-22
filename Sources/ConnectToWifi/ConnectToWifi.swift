@@ -10,7 +10,7 @@ import NetworkExtension
 
 /// 程式化連線到指定 Wi-Fi SSID 的進入點（IoT 裝置熱點場景）。
 ///
-/// 無實例狀態，是純命名空間；所有能力都掛在型別層。
+/// 無實例狀態，是純命名空間；所有能力都挂在型別層。
 public enum ConnectToWifi {
 
     /// 連線到指定 SSID，必要時把密碼存進 Keychain 供下次免密重連。
@@ -22,7 +22,7 @@ public enum ConnectToWifi {
     ///
     /// - Parameters:
     ///   - SSID: 目標網路名稱。
-    ///   - password: WPA / WPA2 Personal 密碼；傳 `nil` 時改用 Keychain 內既存的密碼，撈不到才丟 `.missingPassword`。
+    ///   - password: WPA / WPA2 Personal 密碼；傳 `nil` 時改用 Keychain 內既存的密碼，擈不到才丟 `.missingPassword`。
     ///   - saveToKeychain: 連線成功後是否把密碼以 upsert 寫回 Keychain（預設 `true`）。
     ///     系統回報 `.alreadyAssociated` 時一律不寫：該路徑下本次傳入的密碼未經系統驗證，
     ///     寫入會拿可能錯誤的值覆蓋 Keychain 內既存（曾驗證過）的密碼。
@@ -55,7 +55,10 @@ public enum ConnectToWifi {
     ///
     /// 決策鏈（密碼補位、錯誤轉譯、`.alreadyAssociated` 特判、Keychain 寫回時機）全在此；
     /// 公開版只負責帶入 production 依賴（``WifiManager`` 與 ``SystemHotspot``）。行為契約見公開版 DocC。
-    static func bySSID(
+    ///
+    /// 6 個參數 = 4 個設定值（SSID／password／saveToKeychain／joinOnce）+ 2 個測試注入協作者
+    /// （manager／hotspot）；拆成子結構只為壓行數會模糊「設定 vs 依賴」的語意，故保留原樣。
+    static func bySSID( // swiftlint:disable:this function_parameter_count
         _ SSID: String,
         password: String?,
         saveToKeychain: Bool,

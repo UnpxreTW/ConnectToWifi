@@ -50,7 +50,7 @@ public struct WifiManager: Sendable {
 
     /// 建構鎖定本套件命名空間（`kSecAttrService`）的 GenericPassword 基礎查詢，選擇性帶上 `kSecAttrAccount`。
     ///
-    /// 命名空間只在此一處設定，讓所有 `SecItem*` 操作共用同一 primary key、杜絕各處查詢漂移互撞。
+    /// 命名空間只在此一處設定，讓所有 `SecItem*` 操作共用同一 primary key，杜絕各處查詢漂移互撞。
     private static func baseQuery(account SSID: String? = nil) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -166,7 +166,9 @@ public struct WifiManager: Sendable {
             let attributesToUpdate: [String: Any] = [kSecValueData as String: passwordData]
             let updateStatus = keychain.update(WifiManager.baseQuery(account: SSID), with: attributesToUpdate)
             guard updateStatus == errSecSuccess else {
-                WifiManager.logger.error("Keychain add fallback update failed (OSStatus \(updateStatus, privacy: .public))")
+                WifiManager.logger.error(
+                    "Keychain add fallback update failed (OSStatus \(updateStatus, privacy: .public))"
+                )
                 throw ConnectToWifiError.keychain(updateStatus)
             }
         default:
