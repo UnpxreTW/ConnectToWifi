@@ -32,7 +32,7 @@ private func keychainIsWritable() -> Bool {
 /// `WifiManager` Keychain upsert 回歸測試。
 ///
 /// 鎖住 v1 曾壞掉的路徑：v1 連線成功只做 `SecItemAdd`，SSID 已存在時回 `errSecDuplicateItem`、值不更新，
-/// 改密碼後 `findWifiPassword` 擈到舊密碼、免密重連失敗。v2 的 `update(_:on:)` 走 upsert（`SecItemUpdate`、找不到才 add）修正之。
+/// 改密碼後 `findWifiPassword` 撈到舊密碼、免密重連失敗。v2 的 `update(_:on:)` 走 upsert（`SecItemUpdate`、找不到才 add）修正之。
 ///
 /// - Note: 直接打真實 Keychain，故以 `keychainIsWritable()` 為 gate——無 host app 的測試 bundle 會顯式跳過（非失敗）。
 private final class WifiManagerKeychainTests {
