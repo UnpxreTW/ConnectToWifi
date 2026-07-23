@@ -24,4 +24,4 @@ jobs:
         with:
           xcode-version: '26.3'
       - name: xcodebuild（iOS Simulator）
-        run: xcodebuild build -scheme ConnectToWifi -destination 'generic/platform=iOS Simulator'
+        run: xcodebuild build -scheme ConnectToWifi -destination 'generic/platform=iOS Simulator' -skipPackagePluginValidation

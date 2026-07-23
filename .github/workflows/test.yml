@@ -24,4 +24,4 @@ jobs:
         with:
           xcode-version: '26.3'
       - name: xcodebuild test（iOS Simulator）
-        run: xcodebuild test -scheme ConnectToWifi -destination 'platform=iOS Simulator,name=iPhone 17'
+        run: xcodebuild test -scheme ConnectToWifi -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation
