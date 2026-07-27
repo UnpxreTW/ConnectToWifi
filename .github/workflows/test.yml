@@ -14,6 +14,9 @@ permissions:
 jobs:
   test:
     runs-on: macos-latest
+    env:
+      # SwiftStyleLint plugin：warning 升 error、直接 fail build
+      SWIFTSTYLELINT_STRICT: '1'
     steps:
       - uses: actions/checkout@v7
       - name: Pin Xcode 26.3
@@ -21,4 +24,4 @@ jobs:
         with:
           xcode-version: '26.3'
       - name: xcodebuild test（iOS Simulator）
-        run: xcodebuild test -scheme ConnectToWifi -destination 'platform=iOS Simulator,name=iPhone 17'
+        run: xcodebuild test -scheme ConnectToWifi -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation

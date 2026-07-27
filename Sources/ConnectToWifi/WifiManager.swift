@@ -166,7 +166,9 @@ public struct WifiManager: Sendable {
             let attributesToUpdate: [String: Any] = [kSecValueData as String: passwordData]
             let updateStatus = keychain.update(WifiManager.baseQuery(account: SSID), with: attributesToUpdate)
             guard updateStatus == errSecSuccess else {
-                WifiManager.logger.error("Keychain add fallback update failed (OSStatus \(updateStatus, privacy: .public))")
+                WifiManager.logger.error(
+                    "Keychain add fallback update failed (OSStatus \(updateStatus, privacy: .public))"
+                )
                 throw ConnectToWifiError.keychain(updateStatus)
             }
         default:
