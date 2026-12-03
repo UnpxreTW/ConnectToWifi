@@ -86,6 +86,42 @@ private final class WifiManagerMockKeychainTests {
 		}
 	}
 
+	/// 一筆都沒存時 `SSIDList()` 應回空陣列、不拋錯（`errSecItemNotFound` 屬正常路徑）。
+	@Test
+	private func `SSID list is empty when nothing is stored`() throws {
+		let mockKeychain: MockKeychain = .init()
+		let manager: WifiManager = .init(keychain: mockKeychain)
+		#expect(try manager.SSIDList().isEmpty)
+	}
+
+	/// 已存多筆時 `SSIDList()` 應列出全部 SSID。
+	@Test
+	private func `SSID list returns every stored SSID`() throws {
+		let mockKeychain: MockKeychain = .init()
+		let manager: WifiManager = .init(keychain: mockKeychain)
+		try manager.update("pass-a", on: "Unit.SSID.A")
+		try manager.update("pass-b", on: "Unit.SSID.B")
+		#expect(try manager.SSIDList().sorted() == ["Unit.SSID.A", "Unit.SSID.B"])
+	}
+
+	/// 非 notFound 的讀取失敗應拋 `.keychain` 並保留原始狀態碼，不得誤映成空清單。
+	///
+	/// 空清單會讓呼叫端把「這次讀不到」當成「沒存過」——與 `findWifiPassword(by:)` 同一條判準。
+	@Test
+	private func `SSID list throws on a status other than not found`() {
+		let mockKeychain: MockKeychain = .init()
+		mockKeychain.scriptedCopyStatuses = [errSecInteractionNotAllowed]
+		let manager: WifiManager = .init(keychain: mockKeychain)
+		do {
+			_ = try manager.SSIDList()
+			Issue.record("errSecInteractionNotAllowed 應拋 .keychain、不得回空清單")
+		} catch let ConnectToWifiError.keychain(status) {
+			#expect(status == errSecInteractionNotAllowed)
+		} catch {
+			Issue.record("錯誤型別不符：\(error)")
+		}
+	}
+
 	/// v2 寫入成功後應清除同 SSID 的 v1 遺留項，且 v2 新項不受影響。
 	@Test func updateRemovesLegacyItem() throws {
 		let mockKeychain: MockKeychain = .init()
