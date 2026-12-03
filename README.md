@@ -53,7 +53,7 @@ do {
 ```swift
 let manager = WifiManager()
 
-manager.getSSIDList()                 // Keychain 內已存密碼的 SSID 清單
+try manager.SSIDList()                // Keychain 內已存密碼的 SSID 清單
 await manager.getConfiguredSSIDs()    // 系統目前已設定（本 App 透過 NEHotspotConfiguration 設定）的 SSID
 try manager.deleteConfig(by: "MyDeviceHotspot")  // 刪 Keychain 項並移除系統設定
 ```
