@@ -77,14 +77,36 @@ public struct WifiManager: Sendable {
 	}
 
 	/// 列出本套件存在 Keychain 內的所有 SSID。
-	public func getSSIDList() -> [String] {
+	///
+	/// 只把 `errSecItemNotFound` 視為「一筆都沒存」；其他狀態碼（如首次解鎖前的 `errSecInteractionNotAllowed`）
+	/// 是「暫時讀不到」而非「沒存過」，一律拋錯——與同型別的 `findWifiPassword(by:)` 共用同一套判準。
+	/// 誤映成空清單會讓呼叫端把「這次讀不到」當成「使用者沒設定過」，進而清空畫面或重跑一次設定流程。
+	/// - Throws: ``ConnectToWifiError/keychain(_:)`` 當狀態碼非 `errSecSuccess` / `errSecItemNotFound`。
+	public func SSIDList() throws -> [String] {
 		var query: [String: Any] = WifiManager.baseQuery()
 		query[kSecReturnAttributes as String] = true
 		query[kSecMatchLimit as String] = kSecMatchLimitAll
 		var resultRef: AnyObject?
 		let status = keychain.copyMatching(query, &resultRef)
-		guard status == errSecSuccess, let items = resultRef as? [[String: Any]] else { return [] }
-		return items.compactMap { $0[kSecAttrAccount as String] as? String }
+		switch status {
+		case errSecSuccess:
+			guard let items: [[String: Any]] = resultRef as? [[String: Any]] else { return [] }
+			return items.compactMap { $0[kSecAttrAccount as String] as? String }
+		case errSecItemNotFound:
+			return []
+		default:
+			WifiManager.logger.log(level: .error, "Keychain SSID list failed (OSStatus \(status, privacy: .public))")
+			throw ConnectToWifiError.keychain(status)
+		}
+	}
+
+	/// 列出本套件存在 Keychain 內的所有 SSID。
+	///
+	/// - Warning: 本方法把所有讀取失敗吞成空清單，呼叫端分不出「沒存過」與「這次讀不到」；請改用 ``SSIDList()``。
+	@available(*, deprecated, renamed: "SSIDList()")
+	public func getSSIDList() -> [String] {
+		// 保留舊簽章的「讀不到就回空清單」語義給既有呼叫端；要分辨失敗原因請改用 SSIDList()。
+		(try? SSIDList()) ?? []
 	}
 
 	/// 把密碼以 upsert 寫入 Keychain：項目已存在則更新值、不存在則新增。
